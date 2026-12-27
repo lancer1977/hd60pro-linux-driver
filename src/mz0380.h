@@ -235,6 +235,7 @@ struct mz0380_dev {
 	u64 raw_dup_content;
 	u64 raw_frames_torn;
 	u64 raw_multi_landed;
+	u64 raw_passed_over;		/* older frames dropped to keep order */
 	u64 raw_incomplete_tail;
 	u64 raw_incomplete_chroma;
 	u64 raw_chroma_probes;

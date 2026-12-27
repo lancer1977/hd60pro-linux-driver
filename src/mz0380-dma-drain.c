@@ -465,7 +465,7 @@ static bool mz0380_raw_slot_ready(struct mz0380_dev *dev, u32 idx)
  */
 static void mz0380_drain_raw_deliver(struct mz0380_dev *dev)
 {
-	unsigned int i, slot;
+	unsigned int i, j, slot, passed;
 	u8 ready = 0;
 
 	/*
@@ -499,8 +499,23 @@ static void mz0380_drain_raw_deliver(struct mz0380_dev *dev)
 		slot = (dev->raw_next_slot + i) % MZ0380_STREAM_NR_BUFS;
 		if (!(ready & BIT(slot)))
 			continue;
-		if (mz0380_raw_deliver_slot(dev, slot))
+		if (mz0380_raw_deliver_slot(dev, slot)) {
+			/*
+			 * A slot passed over holds an older frame than the one
+			 * just taken. Drop it, or a later turn would deliver it
+			 * out of order.
+			 */
+			for (j = 0; j < i; j++) {
+				passed = (dev->raw_next_slot + j) %
+					 MZ0380_STREAM_NR_BUFS;
+				if (!mz0380_raw_frame_landed(dev, passed))
+					continue;
+				mz0380_raw_sentinel_repoison(dev, passed);
+				dev->raw_bufs[passed].neutral_since_ns = 0;
+				dev->raw_passed_over++;
+			}
 			dev->raw_next_slot = (slot + 1) % MZ0380_STREAM_NR_BUFS;
+		}
 		break;
 	}
 	mutex_unlock(&dev->delivery_lock);

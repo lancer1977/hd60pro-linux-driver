@@ -900,6 +900,7 @@ void mz0380_frame_events_start(struct mz0380_dev *dev)
 	dev->raw_incomplete_tail = 0;
 	dev->raw_incomplete_chroma = 0;
 	dev->raw_chroma_neutral = 0;
+	dev->raw_passed_over = 0;
 	dev->cadence_event_prev_ns = 0;
 	dev->cadence_take_prev_ns = 0;
 	memset(dev->cadence_event, 0, sizeof(dev->cadence_event));

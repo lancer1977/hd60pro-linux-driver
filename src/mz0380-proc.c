@@ -125,6 +125,8 @@ static void mz0380_state_delivery(struct seq_file *m, struct mz0380_dev *dev)
 		   (unsigned long long)dev->raw_dup_content,
 		   (unsigned long long)dev->raw_frames_torn,
 		   (unsigned long long)dev->raw_multi_landed);
+	seq_printf(m, "  raw order  : %llu older frames passed over and dropped\n",
+		   (unsigned long long)dev->raw_passed_over);
 	seq_printf(m, "  raw rhythm : spacing in frame periods <.25/.5/1/1.5/2/>2.25 - card events %u/%u/%u/%u/%u/%u, frames taken %u/%u/%u/%u/%u/%u; slots ready per scan 0-4 %u/%u/%u/%u/%u; events per drain 1/2/3+ %u/%u/%u (M251)\n",
 		   dev->cadence_event[0], dev->cadence_event[1],
 		   dev->cadence_event[2], dev->cadence_event[3],
