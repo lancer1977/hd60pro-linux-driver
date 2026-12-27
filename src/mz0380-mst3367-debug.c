@@ -277,12 +277,20 @@ void mz0380_mst3367_output_diag(struct mz0380_dev *dev, const char *tag)
 		mst3367_status_locked(r55) ? "LOCKED" : "no-lock",
 		ab, ad, ae, b0, b1, b2, b3, b4, b5, b7, r51,
 		b2_01, b2_02, b2_07);
+	/*
+	 * hdcapm's RxTmdsGetType bit map does not hold on this part: b1_01=0x80
+	 * ("DVI") was read on a dead link and on one carrying frames and HDMI
+	 * audio. Report it as hdcapm's reading only; R55 lock, above, is what
+	 * tracked the two cases.
+	 */
 	if (link_read)
-		dev_dbg(&dev->pci->dev, "link [%s]: B1 01=%02x 34=%02x -> %s, HDCP %s%s | B2 0b=%02x 0c=%02x 0e=%02x 48=%02x, input colorspace %s\n",
+		dev_dbg(&dev->pci->dev, "link [%s]: B1 01=%02x 34=%02x -> hdcapm-decode says %s/HDCP-%s%s%s | B2 0b=%02x 0c=%02x 0e=%02x 48=%02x, input colorspace %s\n",
 			tag, b1_01, b1_34,
-			(b1_01 & 0x04) ? "HDMI" : "DVI (source fell back - EDID?)",
+			(b1_01 & 0x04) ? "HDMI" : "DVI",
 			(b1_01 & 0x01) ? "present" : "absent",
 			(b1_34 & 0x80) ? ", ACTIVE (encrypted)" : "",
+			(!(b1_01 & 0x01) && (b1_34 & 0x80)) ?
+				" [CONTRADICTORY - do not trust this decode, see R55 lock above]" : "",
 			b2_0b, b2_0c, b2_0e, b2_48,
 			/* hdcapm MST3367_HdmiGetPacketColor: B2 0x48 bits 6:5 */
 			(b2_48 & 0x60) == 0x00 ? "RGB" :
