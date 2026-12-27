@@ -47,6 +47,26 @@ by service`).
 
 ## Install
 
+### One command (systemd distributions, including Bazzite)
+
+```bash
+sudo ./scripts/hd60pro.sh install
+./scripts/hd60pro.sh status
+sudo ./scripts/hd60pro.sh uninstall
+```
+
+For systems with a read-only `/usr`, such as Bazzite, and equally usable on
+others. Everything lives in `/var/lib/hd60pro` and `/etc`. A service loads the
+module at every boot and builds it first after a kernel update; if that build
+fails the PC still boots, without the card, and `journalctl -u hd60pro` says
+why. It also blocks `sc0710`, which claims this card by mistake. It needs
+kernel headers, `make` and a compiler, refuses to install with Secure Boot on,
+never writes card firmware and never starts a capture. Run `install` again to
+update the driver; a module that is already loaded is replaced at the next
+reboot. `scripts/hd60pro-test.sh` tests the script without hardware.
+
+### DKMS or a single kernel
+
 ```bash
 make
 sudo make dkms-install
