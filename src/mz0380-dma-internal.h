@@ -25,6 +25,7 @@ u8 mz0380_raw_poison_byte(u32 idx);
 bool mz0380_raw_frame_landed(struct mz0380_dev *dev, u32 idx);
 bool mz0380_raw_frame_filled(struct mz0380_dev *dev, u32 idx);
 bool mz0380_raw_chroma_filled(struct mz0380_dev *dev, u32 idx);
+u64 mz0380_raw_neutral_hold_ns(struct mz0380_dev *dev);
 u32 mz0380_raw_slot_sig(struct mz0380_dev *dev, u32 idx);
 void mz0380_cadence_note(struct mz0380_dev *dev, u32 *hist, u64 *prev,
 			 u64 now);

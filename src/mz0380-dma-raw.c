@@ -203,6 +203,20 @@ void mz0380_cadence_note(struct mz0380_dev *dev, u32 *hist, u64 *prev,
 }
 
 /*
+ * How long a colourless slot is held. A frame period (the default) equals the
+ * spacing of the completions that drive the scan, so jitter decides whether
+ * the next scan or the one after takes the frame.
+ */
+u64 mz0380_raw_neutral_hold_ns(struct mz0380_dev *dev)
+{
+	unsigned int ms = READ_ONCE(mz0380_raw_neutral_ms);
+
+	if (ms)
+		return min(ms, 8U) * (u64)NSEC_PER_MSEC;
+	return mz0380_raw_frame_period_ns(dev);
+}
+
+/*
  * M238/M247: have the CHROMA planes been written too?
  *
  * I420 is Y, then U, then V, and the card fills ascending, so luma finishing
@@ -257,13 +271,7 @@ bool mz0380_raw_chroma_filled(struct mz0380_dev *dev, u32 idx)
 		b->neutral_since_ns = now;
 		return false;
 	}
-	/*
-	 * At 100 percent this equals the spacing of the completions that drive
-	 * the scan, so jitter decides whether the next scan takes the frame.
-	 */
-	return now - b->neutral_since_ns >=
-	       div_u64(mz0380_raw_frame_period_ns(dev) *
-		       clamp(READ_ONCE(mz0380_raw_neutral_pct), 25U, 200U), 100);
+	return now - b->neutral_since_ns >= mz0380_raw_neutral_hold_ns(dev);
 }
 
 /*

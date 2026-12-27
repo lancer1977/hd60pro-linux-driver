@@ -163,8 +163,8 @@ static void mz0380_state_delivery(struct seq_file *m, struct mz0380_dev *dev)
 		   (unsigned long long)dev->raw_late_sent,
 		   (unsigned long long)dev->raw_waits_ok,
 		   (unsigned long long)dev->raw_waits_timed_out);
-	seq_printf(m, "  raw slots  : raw_neutral_pct=%u, %llu unread slots rewritten, %llu pictures matching one 2-4 back, %u odd scans traced\n",
-		   mz0380_raw_neutral_pct,
+	seq_printf(m, "  raw slots  : raw_neutral_ms=%u, %llu unread slots rewritten, %llu pictures matching one 2-4 back, %u odd scans traced\n",
+		   mz0380_raw_neutral_ms,
 		   (unsigned long long)dev->raw_rewritten_unread,
 		   (unsigned long long)dev->raw_delivered_again,
 		   dev->raw_trace_count);

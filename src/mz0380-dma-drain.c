@@ -483,6 +483,43 @@ static bool mz0380_raw_slot_ready(struct mz0380_dev *dev, u32 idx, u64 now)
 }
 
 /*
+ * raw_neutral_ms: the card writes V last and soon after luma, so instead of
+ * leaving a colourless slot for a later completion, sleep out its hold here.
+ */
+static u8 mz0380_raw_finish_neutral(struct mz0380_dev *dev, u8 ready)
+{
+	u64 hold = mz0380_raw_neutral_hold_ns(dev);
+	u64 now, until = 0;
+	unsigned int i;
+	u8 held = 0;
+
+	if (!READ_ONCE(mz0380_raw_neutral_ms))
+		return ready;
+	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++) {
+		if ((ready & BIT(i)) || !dev->raw_bufs[i].neutral_since_ns)
+			continue;
+		held |= BIT(i);
+		until = max(until, dev->raw_bufs[i].neutral_since_ns + hold);
+	}
+	if (!held)
+		return ready;
+
+	now = ktime_get_ns();
+	if (until > now) {
+		u32 us = div_u64(min(until - now, hold), NSEC_PER_USEC) + 1;
+
+		usleep_range(us, us + 500);
+	}
+	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++)
+		if ((held & BIT(i)) &&
+		    mz0380_raw_frame_landed(dev, i) &&
+		    mz0380_raw_frame_filled(dev, i) &&
+		    mz0380_raw_chroma_filled(dev, i))
+			ready |= BIT(i);
+	return ready;
+}
+
+/*
  * raw_order=2: slot @idx holds an older frame that is not ready while a newer
  * one is. Give it up to one frame period (plus 2 ms of jitter) to finish.
  */
@@ -576,6 +613,7 @@ static void mz0380_drain_raw_deliver(struct mz0380_dev *dev)
 	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++)
 		if (mz0380_raw_slot_ready(dev, i, now))
 			ready |= BIT(i);
+	ready = mz0380_raw_finish_neutral(dev, ready);
 	dev->cadence_ready[hweight8(ready)]++;
 
 	if (!ready) {

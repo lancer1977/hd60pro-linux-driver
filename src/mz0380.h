@@ -432,7 +432,7 @@ extern bool mz0380_raw_deliver;
 extern bool mz0380_persistent_h264;
 extern bool mz0380_stream_without_signal;
 extern unsigned int mz0380_raw_order;
-extern unsigned int mz0380_raw_neutral_pct;
+extern unsigned int mz0380_raw_neutral_ms;
 extern bool mz0380_raw_full_range;
 extern unsigned int mz0380_h264_frame_divisor;
 extern unsigned int mz0380_post_skip;
