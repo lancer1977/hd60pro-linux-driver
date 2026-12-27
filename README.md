@@ -63,7 +63,13 @@ why. It also blocks `sc0710`, which claims this card by mistake. It needs
 kernel headers, `make` and a compiler, refuses to install with Secure Boot on,
 never writes card firmware and never starts a capture. Run `install` again to
 update the driver; a module that is already loaded is replaced at the next
-reboot. `scripts/hd60pro-test.sh` tests the script without hardware.
+reboot.
+
+`uninstall` removes what `install` added. It leaves an edited
+`/etc/modprobe.d/mz0380.conf`, and a loaded module stays until the next reboot.
+If `install` replaced an earlier hand install (`mz0380-load.service`),
+`uninstall` does not put it back; copies of its files are kept in
+`/var/lib/hd60pro-backup`. `scripts/hd60pro-test.sh` tests the script without hardware.
 
 ### DKMS or a single kernel
 

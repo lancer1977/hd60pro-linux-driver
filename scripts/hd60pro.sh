@@ -31,6 +31,8 @@ BUILD_DIR=
 OLD_UNIT=$R/etc/systemd/system/mz0380-load.service
 OLD_MODULES=$R/usr/local/lib/mz0380
 OLD_BLOCK=$R/etc/modprobe.d/hd60pro-block-sc0710.conf
+# Outside $STATE, so that uninstall does not delete it.
+BACKUP=$R/var/lib/hd60pro-backup
 
 say()  { echo "hd60pro: $*"; }
 warn() { echo "hd60pro: warning: $*" >&2; }
@@ -122,16 +124,22 @@ load() {
 
 # Runs only once the new service is in place, so the card is never left without
 # a way to load. A unit that does not point at the hand-built modules is someone
-# else's and stays.
+# else's and stays. Everything removed is copied to $BACKUP first.
 remove_hand_install() {
+	local f
 	[ -f "$OLD_UNIT" ] && grep -q /usr/local/lib/mz0380 "$OLD_UNIT" || return 0
+	for f in "$OLD_UNIT" "$OLD_MODULES" "$OLD_BLOCK"; do
+		[ -e "$f" ] || continue
+		mkdir -p "$BACKUP$(dirname "${f#"$R"}")"
+		cp -a "$f" "$BACKUP$(dirname "${f#"$R"}")/"
+	done
 	systemctl disable mz0380-load.service
 	rm -f "$OLD_UNIT"
 	rm -rf "$OLD_MODULES"
 	[ "$(grep -v '^[[:space:]]*\(#.*\)\?$' "$OLD_BLOCK" 2>/dev/null)" != "blacklist sc0710" ] ||
 		rm -f "$OLD_BLOCK"
 	systemctl daemon-reload
-	say "replaced the earlier hand install (mz0380-load.service)"
+	say "replaced the earlier hand install (mz0380-load.service); copy kept in $BACKUP"
 }
 
 cmd_install() {
@@ -221,6 +229,8 @@ cmd_uninstall() {
 	fi
 	rm -rf "$STATE"
 	say "uninstalled"
+	[ ! -d "$BACKUP" ] ||
+		say "the earlier hand install is not restored; its files are in $BACKUP"
 	[ ! -e "$R/sys/module/mz0380" ] ||
 		say "the driver is still loaded and goes away at the next reboot"
 }

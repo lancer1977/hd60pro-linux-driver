@@ -63,6 +63,10 @@ run install || fail "second install"
 [ "$(count '^make')" = 1 ] || fail "rebuilt unchanged sources"
 [ "$(count '^insmod')" = 1 ] || fail "reloaded a loaded module"
 grep -q 'insmod .*enable_audio=1' "$LOG" || fail "module options not passed"
+b=$HD60_ROOT/var/lib/hd60pro-backup
+for f in etc/systemd/system/mz0380-load.service etc/modprobe.d/hd60pro-block-sc0710.conf "usr/local/lib/mz0380/$KV"; do
+	[ -e "$b/$f" ] || fail "no backup of $f"
+done
 echo "ok - install is safe to run twice"
 
 ! run status || fail "status OK with no video device"
@@ -85,7 +89,9 @@ grep -q "make $KV" "$LOG" || fail "no rebuild for the new kernel"
 echo "ok - rebuilds after a kernel update"
 
 run uninstall || fail uninstall
+has 'not restored'
 run uninstall || fail "second uninstall"
-left=$(find "$HD60_ROOT/etc" "$HD60_ROOT/var" -type f)
+[ -f "$b/etc/systemd/system/mz0380-load.service" ] || fail "uninstall removed the backup"
+left=$(find "$HD60_ROOT/etc" "$HD60_ROOT/var" -path "$b" -prune -o -type f -print)
 [ -z "$left" ] || fail "left behind: $left"
 echo "ok - uninstall is complete and safe to run twice"
