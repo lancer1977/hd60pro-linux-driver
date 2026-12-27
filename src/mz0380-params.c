@@ -68,10 +68,11 @@ MODULE_PARM_DESC(enable_audio,
 		 "register an ALSA capture device for HDMI audio (default 1; 0 = video only)");
 
 /* SET_AIC_PARAMS (op 0x2a). Audio is the only user of the non-default values. */
-bool mz0380_aic_every_frame;
+/* On so that audio is re-requested when the encoder is restarted. */
+bool mz0380_aic_every_frame = true;
 module_param_named(aic_every_frame, mz0380_aic_every_frame, bool, 0644);
 MODULE_PARM_DESC(aic_every_frame,
-		 "send SET_AIC at every pipeline start, not only the first (default 0)");
+		 "send SET_AIC at every pipeline start (default 1; 0 = only the first)");
 
 unsigned int mz0380_aic_channels = 2;
 module_param_named(aic_channels, mz0380_aic_channels, uint, 0644);
