@@ -41,6 +41,11 @@ module_param_named(post_skip, mz0380_post_skip, uint, 0444);
 MODULE_PARM_DESC(post_skip,
 		 "raw capture decimation: deliver one in post_skip+1 source frames (default 0 = every frame). Lowers PCIe bandwidth on a slow slot");
 
+unsigned int mz0380_raw_order = 1;
+module_param_named(raw_order, mz0380_raw_order, uint, 0644);
+MODULE_PARM_DESC(raw_order,
+		 "raw frame that is not ready while a newer one is: 0 = take the newer, the old one may arrive late; 1 = take the newer, drop the old (default); 2 = first wait up to one frame period for the old one, then as 1");
+
 bool mz0380_raw_full_range;
 module_param_named(raw_full_range, mz0380_raw_full_range, bool, 0644);
 MODULE_PARM_DESC(raw_full_range,

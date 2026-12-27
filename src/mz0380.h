@@ -168,6 +168,8 @@ struct mz0380_raw_buf {
 	bool last_head_valid;
 	/* M247: when its chroma first read as the clear value (0 = not). */
 	u64 neutral_since_ns;
+	/* A newer frame was delivered while this one was still unread. */
+	bool passed;
 };
 
 struct mz0380_dev {
@@ -235,7 +237,11 @@ struct mz0380_dev {
 	u64 raw_dup_content;
 	u64 raw_frames_torn;
 	u64 raw_multi_landed;
-	u64 raw_passed_over;		/* older frames dropped to keep order */
+	u64 raw_passed_over;		/* older frames left for a newer one  */
+	u64 raw_late_dropped;		/* of those, dropped (raw_order 1, 2)  */
+	u64 raw_late_sent;		/* of those, delivered late (0)        */
+	u64 raw_waits_ok;		/* raw_order 2: the older frame came   */
+	u64 raw_waits_timed_out;
 	u64 raw_incomplete_tail;
 	u64 raw_incomplete_chroma;
 	u64 raw_chroma_probes;
@@ -402,6 +408,7 @@ extern bool mz0380_enable_audio;
 extern bool mz0380_raw_deliver;
 extern bool mz0380_persistent_h264;
 extern bool mz0380_stream_without_signal;
+extern unsigned int mz0380_raw_order;
 extern bool mz0380_raw_full_range;
 extern unsigned int mz0380_h264_frame_divisor;
 extern unsigned int mz0380_post_skip;

@@ -874,6 +874,7 @@ void mz0380_handle_event_snapshot(struct mz0380_dev *dev, u32 event)
 void mz0380_frame_events_start(struct mz0380_dev *dev)
 {
 	unsigned long flags;
+	unsigned int i;
 
 	if (!dev->irq_requested)
 		return;
@@ -901,6 +902,12 @@ void mz0380_frame_events_start(struct mz0380_dev *dev)
 	dev->raw_incomplete_chroma = 0;
 	dev->raw_chroma_neutral = 0;
 	dev->raw_passed_over = 0;
+	dev->raw_late_dropped = 0;
+	dev->raw_late_sent = 0;
+	dev->raw_waits_ok = 0;
+	dev->raw_waits_timed_out = 0;
+	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++)
+		dev->raw_bufs[i].passed = false;
 	dev->cadence_event_prev_ns = 0;
 	dev->cadence_take_prev_ns = 0;
 	memset(dev->cadence_event, 0, sizeof(dev->cadence_event));
