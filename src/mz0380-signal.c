@@ -42,7 +42,7 @@ static const struct v4l2_dv_timings_cap mz0380_timings_cap = {
 		.max_height = 1080,
 		.min_pixelclock = 27000000,
 		.max_pixelclock = 148500000,
-		.standards = V4L2_DV_BT_STD_CEA861,
+		.standards = V4L2_DV_BT_STD_CEA861 | V4L2_DV_BT_STD_DMT,
 		.capabilities = V4L2_DV_BT_CAP_INTERLACED |
 				V4L2_DV_BT_CAP_PROGRESSIVE,
 	},
@@ -66,6 +66,7 @@ static const struct v4l2_dv_timings mz0380_supported_timings[] = {
 	V4L2_DV_BT_CEA_1280X720P30,
 	V4L2_DV_BT_CEA_720X480P59_94,
 	V4L2_DV_BT_CEA_720X576P50,
+	V4L2_DV_BT_DMT_1024X768P60,
 };
 
 u32 mz0380_source_fps(const struct v4l2_dv_timings *timings)

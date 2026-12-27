@@ -17,7 +17,7 @@ src = (Path(__file__).resolve().parent.parent /
 start = src.index('mst3367_modes[] = {')
 table = src[start:src.index('};', start)]
 rows = [(m.group(1), *map(int, m.groups()[1:9]), m.group(10) == 'true')
-        for m in re.finditer(r'\{\s*V4L2_DV_BT_CEA_(\w+),' + r'\s*(\d+),' * 8 +
+        for m in re.finditer(r'\{\s*V4L2_DV_BT_(?:CEA|DMT)_(\w+),' + r'\s*(\d+),' * 8 +
                              r'\s*(true|false)', table)]
 
 
@@ -43,6 +43,12 @@ def match(h, v, hp, vp, il):
     return None
 
 
+def all_names(h, v, hp, vp, il):
+    """Every mode any row in any clock domain accepts, not just the first."""
+    return {e[0] for mul, div in domains for e in rows
+            if in_range(e, h * mul // div, v, hp, vp, il)}
+
+
 # (htotal, vtotal, hperiod [100 Hz], vperiod [0.1 Hz], interlaced) -> mode
 CASES = [
     ((2200, 1125, 675, 599, False), '1920X1080P60'),   # x1 clock domain
@@ -56,6 +62,11 @@ CASES = [
     ((800, 525, 315, 599, False), None),               # 640x480: unsupported
     ((1000, 525, 315, 599, False), None),              # and in deep colour
     ((1200, 525, 315, 599, False), None),
+    # VESA DMT 1024x768p60 as measured on the card (htot 1344, vtot 806,
+    # hper 483, vper 599): 24-bit is the true total, 30-bit x1.25, 36-bit x1.5.
+    ((1344, 806, 483, 599, False), '1024X768P60'),
+    ((1680, 806, 483, 599, False), '1024X768P60'),
+    ((2016, 806, 483, 599, False), '1024X768P60'),
 ]
 
 # M264: every advertised mode, from its CEA totals, as the receiver counts it
@@ -74,7 +85,11 @@ CEA = {
     '720X480P59_94': (858, 525, 59.94, False),
     '720X576P50': (864, 625, 50, False),
 }
-for name, (h, v, hz, il) in CEA.items():
+# VESA DMT modes, same totals convention as CEA above.
+DMT = {
+    '1024X768P60': (1344, 806, 60, False),
+}
+for name, (h, v, hz, il) in {**CEA, **DMT}.items():
     lines = v / 2 if il else v
     for num, den in (1, 1), (5, 4), (3, 2):
         if h * num // den < 4096:
@@ -84,7 +99,10 @@ for name, (h, v, hz, il) in CEA.items():
 fails = 0
 for sample, want in CASES:
     got = match(*sample)
-    print(f'{sample} -> {got}' + ('' if got == want else f'   !! want {want}'))
-    fails += got != want
+    names = all_names(*sample)
+    unique = names == ({want} if want else set())
+    ok = got == want and unique
+    print(f'{sample} -> {got} {sorted(names)}' + ('' if ok else f'   !! want {want}'))
+    fails += not ok
 print('PASS' if not fails else f'{fails} FAILED')
 sys.exit(1 if fails else 0)

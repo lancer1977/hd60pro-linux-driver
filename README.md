@@ -13,7 +13,7 @@ budget](#the-encoder-spawn-budget) before you start experimenting.
 
 | | |
 |---|---|
-| Video | HDMI in, 1920x1080 at the source rate (50/60 fps tested; 1080i, 720p, 576p and 480p are detected but untested; 480i/576i are not supported yet) |
+| Video | HDMI in, 1920x1080 at the source rate (50/60 fps tested; 1080i, 720p, 576p and 480p are detected but untested; 1024x768p60 is recognised but capture is UNTESTED; 480i/576i are not supported yet) |
 | Formats | `YU12` (I420), `NV12`, `YV12` uncompressed, and `H264` from the card's own encoder |
 | No source | a NO SIGNAL picture at 2 fps instead of a frozen frame or a timeout, in every format |
 | Hot-plug | unplug and replug the source mid-capture, or swap it for one at another frame rate; the stream carries on |

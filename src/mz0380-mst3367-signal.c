@@ -76,6 +76,19 @@ static const struct mst3367_mode mst3367_modes[] = {
 					 550,  570,  480,  520, false },
 	{ V4L2_DV_BT_CEA_1920X1080P60,  3290, 3310, 1120, 1130,
 					 665,  685,  595,  605, false },
+	/*
+	 * VESA DMT 1024x768p60 (no CEA VIC), measured on the card as
+	 * htot 1344, vtot 806, hper 483, vper 599. 1344 is the TRUE total,
+	 * so it is the 24-bit reading; 30-bit (x1.25) and 36-bit (x1.5)
+	 * readings come back down to it through the 4/5 and 2/3 domains.
+	 * The x1.5 row (2016) covers a receiver that counts in that domain,
+	 * as the 720p60 and 1080p60 rows do. vtotal 801-811 lies in no other
+	 * row's range, so no existing mode can match these.
+	 */
+	{ V4L2_DV_BT_DMT_1024X768P60,   1339, 1349,  801,  811,
+					 478,  488,  595,  605, false },
+	{ V4L2_DV_BT_DMT_1024X768P60,   2011, 2021,  801,  811,
+					 478,  488,  595,  605, false },
 };
 
 static bool mst3367_in_range(const struct mst3367_mode *e, u16 htotal,
