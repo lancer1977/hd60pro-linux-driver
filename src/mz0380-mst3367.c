@@ -449,19 +449,53 @@ static int mz0380_mst3367_read_edid_chunk(struct mz0380_dev *dev,
 				  ARRAY_SIZE(params), NULL, 500);
 	if (ret)
 		return ret;
-	/* the reply payload lands back in the PARAM slots */
+	/*
+	 * The reply lands back in the PARAM slots it was sent in. params[0],
+	 * the descriptor, is PARAM1 (mz0380_send_command() writes params[i] to
+	 * PARAM(i + 1)), so the 32 data bytes are PARAM2..PARAM9.
+	 */
 	for (i = 0; i < MZ0380_EDID_CHUNK / sizeof(u32); i++) {
-		u32 v = mz_mmio_read(dev, MZ0380_MB_PARAM(1 + i));
+		u32 v = mz_mmio_read(dev, MZ0380_MB_PARAM(2 + i));
 
 		memcpy(buf + i * sizeof(u32), &v, sizeof(v));
 	}
 	return 0;
 }
 
+/*
+ * Verify all 256 bytes of the store, not only the first chunk: the CEA
+ * extension at 128 carries the HDMI VSDB and can be missing while block 0 is
+ * intact. Returns how many chunks matched what was pushed. Stops at the first
+ * mailbox error, so a card that stops answering is not asked again.
+ */
+static unsigned int mz0380_mst3367_verify_edid(struct mz0380_dev *dev)
+{
+	unsigned int off, good = 0;
+
+	for (off = 0; off < MZ0380_EDID_SIZE; off += MZ0380_EDID_CHUNK) {
+		u8 got[MZ0380_EDID_CHUNK];
+		int ret;
+
+		ret = mz0380_mst3367_read_edid_chunk(dev, off, got);
+		if (ret) {
+			dev_dbg(&dev->pci->dev,
+				"EDID read-back failed at offset %u (%d)\n",
+				off, ret);
+			break;
+		}
+		if (!memcmp(got, &mz0380_edid_default[off], sizeof(got)))
+			good++;
+		else
+			dev_dbg(&dev->pci->dev,
+				"EDID read-back differs at offset %u (got %*ph, want %*ph)\n",
+				off, 8, got, 8, &mz0380_edid_default[off]);
+	}
+	return good;
+}
+
 static int mz0380_mst3367_load_edid(struct mz0380_dev *dev)
 {
-	u8 verify[MZ0380_EDID_CHUNK];
-	unsigned int off;
+	unsigned int off, good;
 	int ret;
 
 	/*
@@ -503,20 +537,17 @@ static int mz0380_mst3367_load_edid(struct mz0380_dev *dev)
 
 	/*
 	 * M69: verify with the clean NAK detector while the mux still points
-	 * at the local store. Header bytes 1..6 of a valid EDID are 0xff - a
-	 * value the poison (0xa5) cannot fake.
+	 * at the local store. The poison (0xa5) cannot fake a match.
+	 *
+	 * The earlier "nothing holds an EDID at 0xa0" readings (M43/M51) were
+	 * taken one mailbox register early, so they do not show whether the
+	 * store is empty.
 	 */
-	memset(verify, 0, sizeof(verify));
-	ret = mz0380_mst3367_read_edid_chunk(dev, 0, verify);
-	/*
-	 * On every HD60 Pro measured so far nothing holds an EDID at 0xa0 and
-	 * this reads back empty (M43/M51); the source serves its own. Kept as
-	 * the one-line answer should a board ever differ.
-	 */
-	dev_dbg(&dev->pci->dev, "EDID read-back %s (ret=%d, %*ph)\n",
-		!ret && verify[1] == 0xff && verify[2] == 0xff &&
-		verify[6] == 0xff ? "holds our EDID" : "is empty",
-		ret, 8, verify);
+	good = mz0380_mst3367_verify_edid(dev);
+	dev_dbg(&dev->pci->dev, "EDID read-back: %u/%u chunks match (%s)\n",
+		good, MZ0380_EDID_SIZE / MZ0380_EDID_CHUNK,
+		good == MZ0380_EDID_SIZE / MZ0380_EDID_CHUNK ?
+		"holds our EDID" : "not verified");
 
 	/* hand the store back to the connector side, as Windows does */
 	mz0380_gpio_set(dev, MZ0380_GPIO_EDID_MUX, 0);
