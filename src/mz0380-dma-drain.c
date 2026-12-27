@@ -437,10 +437,32 @@ static bool mz0380_raw_deliver_slot(struct mz0380_dev *dev, u32 idx)
 }
 
 /* Is bank-0 slot @idx holding a whole, finished frame (M217, M229, M238)? */
-static bool mz0380_raw_slot_ready(struct mz0380_dev *dev, u32 idx)
+/*
+ * Remember when an unread frame was first seen. A changed sample means the card
+ * wrote the slot again without a scan in between catching it mid-write: the
+ * stamp and the neutral timer belong to the old picture, so restart both.
+ */
+static void mz0380_raw_note_arrival(struct mz0380_dev *dev, u32 idx, u64 now)
+{
+	struct mz0380_raw_buf *b = &dev->raw_bufs[idx];
+	u32 sig = mz0380_raw_slot_sig(dev, idx);
+
+	if (b->seen_ns && b->sig == sig)
+		return;
+	if (b->seen_ns) {
+		dev->raw_rewritten_unread++;
+		if (READ_ONCE(mz0380_raw_order) >= 3)
+			b->neutral_since_ns = 0;
+	}
+	b->seen_ns = now;
+	b->sig = sig;
+}
+
+static bool mz0380_raw_slot_ready(struct mz0380_dev *dev, u32 idx, u64 now)
 {
 	if (!mz0380_raw_frame_landed(dev, idx)) {
 		dev->raw_bufs[idx].neutral_since_ns = 0;
+		dev->raw_bufs[idx].seen_ns = 0;
 		dev->raw_bufs[idx].passed = false;
 		return false;
 	}
@@ -448,9 +470,11 @@ static bool mz0380_raw_slot_ready(struct mz0380_dev *dev, u32 idx)
 		/* Cleared to black, not yet filled. Leave it to finish. */
 		dev->raw_bufs[idx].neutral_since_ns = 0;
 		dev->raw_bufs[idx].passed = false;	/* being rewritten */
+		dev->raw_bufs[idx].seen_ns = 0;
 		dev->raw_incomplete_tail++;
 		return false;
 	}
+	mz0380_raw_note_arrival(dev, idx, now);
 	if (!mz0380_raw_chroma_filled(dev, idx)) {
 		dev->raw_incomplete_chroma++;
 		return false;
@@ -480,6 +504,44 @@ static bool mz0380_raw_wait_for_slot(struct mz0380_dev *dev, u32 idx)
 	return false;
 }
 
+static void mz0380_raw_trace_add(struct mz0380_dev *dev,
+				 const struct mz0380_raw_trace *t)
+{
+	dev->raw_trace[dev->raw_trace_count % MZ0380_RAW_TRACE_NR] = *t;
+	/* /proc reads without a lock: publish the entry before the count. */
+	smp_store_release(&dev->raw_trace_count, dev->raw_trace_count + 1);
+}
+
+/*
+ * raw_order=3: the slot whose unread frame was seen first, ties in turn order.
+ * A frame seen before the last delivered one arrived too late and is dropped.
+ * Returns -1 when the oldest is not ready yet: waiting one scan keeps order.
+ */
+static int mz0380_raw_pick_oldest(struct mz0380_dev *dev, u8 ready, bool *dropped)
+{
+	unsigned int i, slot;
+	int best;
+
+	for (;;) {
+		best = -1;
+		for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++) {
+			slot = (dev->raw_next_slot + i) % MZ0380_STREAM_NR_BUFS;
+			if (!dev->raw_bufs[slot].seen_ns)
+				continue;
+			if (best < 0 || dev->raw_bufs[slot].seen_ns <
+					dev->raw_bufs[best].seen_ns)
+				best = slot;
+		}
+		if (best < 0 ||
+		    dev->raw_bufs[best].seen_ns >= dev->raw_last_seen_ns)
+			break;
+		mz0380_raw_sentinel_repoison(dev, best);
+		dev->raw_late_dropped++;
+		*dropped = true;
+	}
+	return best >= 0 && (ready & BIT(best)) ? best : -1;
+}
+
 /*
  * M223: one frame per completion, taken round-robin.
  *
@@ -493,7 +555,14 @@ static void mz0380_drain_raw_deliver(struct mz0380_dev *dev)
 {
 	unsigned int i, j, slot, passed;
 	unsigned int order = READ_ONCE(mz0380_raw_order);
+	struct mz0380_raw_trace t = { .taken = 0xff };
+	u64 now = ktime_get_ns();
+	u64 period = div_u64(NSEC_PER_SEC, dev->capture.source_fps ?: 60);
+	u64 seen;
+	bool dropped = false;
 	u8 ready = 0;
+	u32 sig;
+	int pick = -1;
 
 	/*
 	 * The source changed mode under the running encoder: what the card
@@ -505,7 +574,7 @@ static void mz0380_drain_raw_deliver(struct mz0380_dev *dev)
 		return;
 
 	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++)
-		if (mz0380_raw_slot_ready(dev, i))
+		if (mz0380_raw_slot_ready(dev, i, now))
 			ready |= BIT(i);
 	dev->cadence_ready[hweight8(ready)]++;
 
@@ -522,7 +591,7 @@ static void mz0380_drain_raw_deliver(struct mz0380_dev *dev)
 		dev->raw_multi_landed++;
 
 	/* Only the first older slot, so one frame period at most per drain. */
-	for (i = 0; order >= 2 && i < MZ0380_STREAM_NR_BUFS; i++) {
+	for (i = 0; order == 2 && i < MZ0380_STREAM_NR_BUFS; i++) {
 		slot = (dev->raw_next_slot + i) % MZ0380_STREAM_NR_BUFS;
 		if (ready & BIT(slot))
 			break;
@@ -538,37 +607,85 @@ static void mz0380_drain_raw_deliver(struct mz0380_dev *dev)
 	}
 
 	mutex_lock(&dev->delivery_lock);
+	/* What this scan saw, before delivery re-arms any slot. */
+	t.ns = now;
+	t.sequence = dev->video_sequence;
+	t.next = dev->raw_next_slot;
+	t.ready = ready;
 	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++) {
-		slot = (dev->raw_next_slot + i) % MZ0380_STREAM_NR_BUFS;
-		if (!(ready & BIT(slot)))
-			continue;
-		if (mz0380_raw_deliver_slot(dev, slot)) {
-			if (dev->raw_bufs[slot].passed)
-				dev->raw_late_sent++;
-			dev->raw_bufs[slot].passed = false;
-			/*
-			 * A slot passed over holds an older frame than the one
-			 * just taken. Unless raw_order=0, drop it, or a later
-			 * turn would deliver it out of order.
-			 */
-			for (j = 0; j < i; j++) {
-				passed = (dev->raw_next_slot + j) %
-					 MZ0380_STREAM_NR_BUFS;
-				if (!mz0380_raw_frame_landed(dev, passed))
-					continue;
-				if (!dev->raw_bufs[passed].passed)
-					dev->raw_passed_over++;
-				dev->raw_bufs[passed].passed = !order;
-				if (!order)
-					continue;
-				mz0380_raw_sentinel_repoison(dev, passed);
-				dev->raw_bufs[passed].neutral_since_ns = 0;
-				dev->raw_late_dropped++;
-			}
-			dev->raw_next_slot = (slot + 1) % MZ0380_STREAM_NR_BUFS;
-		}
-		break;
+		seen = dev->raw_bufs[i].seen_ns;
+		if (mz0380_raw_frame_landed(dev, i))
+			t.landed |= BIT(i);
+		/* A slot seen during a raw_order=2 wait is younger than now. */
+		if (seen && seen <= now)
+			t.age_us[i] = max_t(u64, div_u64(now - seen, 1000), 1);
 	}
+
+	if (order >= 3) {
+		pick = mz0380_raw_pick_oldest(dev, ready, &dropped);
+	} else {
+		for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++) {
+			slot = (dev->raw_next_slot + i) % MZ0380_STREAM_NR_BUFS;
+			if (ready & BIT(slot)) {
+				pick = slot;
+				break;
+			}
+		}
+	}
+
+	if (pick >= 0) {
+		slot = pick;
+		seen = dev->raw_bufs[slot].seen_ns;
+		sig = dev->raw_bufs[slot].sig;
+	}
+	if (pick >= 0 && mz0380_raw_deliver_slot(dev, slot)) {
+		t.taken = slot;
+		if (slot != t.next)
+			t.why |= MZ0380_RAW_WHY_ORDER;
+		if (seen && seen <= now && now - seen > period + period / 2)
+			t.why |= MZ0380_RAW_WHY_OLD;
+		/* Not [0]: a 30 fps source repeats each picture once. */
+		if (sig != dev->raw_sig_hist[0] &&
+		    (sig == dev->raw_sig_hist[1] || sig == dev->raw_sig_hist[2] ||
+		     sig == dev->raw_sig_hist[3])) {
+			t.why |= MZ0380_RAW_WHY_AGAIN;
+			dev->raw_delivered_again++;
+		}
+		memmove(&dev->raw_sig_hist[1], &dev->raw_sig_hist[0],
+			3 * sizeof(dev->raw_sig_hist[0]));
+		dev->raw_sig_hist[0] = sig;
+		if (seen)
+			dev->raw_last_seen_ns = seen;
+
+		if (dev->raw_bufs[slot].passed)
+			dev->raw_late_sent++;
+		dev->raw_bufs[slot].passed = false;
+		/*
+		 * raw_order 0-2 take turn order as age: a slot passed over is
+		 * assumed older than the one just taken. Unless raw_order=0,
+		 * drop it, or a later turn would deliver it out of order.
+		 */
+		for (j = 0; order < 3 && j < MZ0380_STREAM_NR_BUFS; j++) {
+			passed = (dev->raw_next_slot + j) % MZ0380_STREAM_NR_BUFS;
+			if (passed == slot)
+				break;
+			if (!mz0380_raw_frame_landed(dev, passed))
+				continue;
+			if (!dev->raw_bufs[passed].passed)
+				dev->raw_passed_over++;
+			dev->raw_bufs[passed].passed = !order;
+			if (!order)
+				continue;
+			mz0380_raw_sentinel_repoison(dev, passed);
+			dev->raw_late_dropped++;
+			dropped = true;
+		}
+		dev->raw_next_slot = (slot + 1) % MZ0380_STREAM_NR_BUFS;
+	}
+	if (dropped)
+		t.why |= MZ0380_RAW_WHY_DROP;
+	if (t.why)
+		mz0380_raw_trace_add(dev, &t);
 	mutex_unlock(&dev->delivery_lock);
 }
 

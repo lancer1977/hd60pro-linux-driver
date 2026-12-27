@@ -257,7 +257,39 @@ bool mz0380_raw_chroma_filled(struct mz0380_dev *dev, u32 idx)
 		b->neutral_since_ns = now;
 		return false;
 	}
-	return now - b->neutral_since_ns >= mz0380_raw_frame_period_ns(dev);
+	/*
+	 * At 100 percent this equals the spacing of the completions that drive
+	 * the scan, so jitter decides whether the next scan takes the frame.
+	 */
+	return now - b->neutral_since_ns >=
+	       div_u64(mz0380_raw_frame_period_ns(dev) *
+		       clamp(READ_ONCE(mz0380_raw_neutral_pct), 25U, 200U), 100);
+}
+
+/*
+ * A cheap fingerprint of a slot's picture: 64 dwords spread over the luma,
+ * above the rows the fill test watches. The sentinels only show that a slot
+ * was written since it was re-armed, not whether it was written AGAIN while
+ * unread; this can.
+ */
+u32 mz0380_raw_slot_sig(struct mz0380_dev *dev, u32 idx)
+{
+	size_t frame, region, step;
+	const u8 *va = mz0380_raw_slot(dev, idx, &frame);
+	u32 sig = 2166136261U;
+	unsigned int i;
+
+	if (!va)
+		return 0;
+	region = frame / 3 * 2;
+	if (region > (size_t)MZ0380_RAW_FILL_ROWS * dev->capture.width)
+		region -= (size_t)MZ0380_RAW_FILL_ROWS * dev->capture.width;
+	step = round_down(region / 64, 4);
+	dma_rmb();
+	for (i = 0; i < 64; i++)
+		sig = (sig ^ READ_ONCE(*(const u32 *)(va + i * step + step / 2 / 4 * 4))) *
+		      16777619U;
+	return sig;
 }
 
 /*
@@ -345,6 +377,7 @@ void mz0380_raw_sentinel_repoison(struct mz0380_dev *dev, u32 idx)
 	dma_wmb();
 	/* Re-armed: whatever the card writes next is a new frame. */
 	dev->raw_bufs[idx].neutral_since_ns = 0;
+	dev->raw_bufs[idx].seen_ns = 0;
 }
 
 /* Spread four bytes to the even bytes of a u64: abcd -> 0a0b0c0d. */

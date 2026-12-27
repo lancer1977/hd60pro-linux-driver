@@ -906,8 +906,15 @@ void mz0380_frame_events_start(struct mz0380_dev *dev)
 	dev->raw_late_sent = 0;
 	dev->raw_waits_ok = 0;
 	dev->raw_waits_timed_out = 0;
-	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++)
+	dev->raw_rewritten_unread = 0;
+	dev->raw_delivered_again = 0;
+	dev->raw_last_seen_ns = 0;
+	dev->raw_trace_count = 0;
+	memset(dev->raw_sig_hist, 0, sizeof(dev->raw_sig_hist));
+	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++) {
 		dev->raw_bufs[i].passed = false;
+		dev->raw_bufs[i].seen_ns = 0;
+	}
 	dev->cadence_event_prev_ns = 0;
 	dev->cadence_take_prev_ns = 0;
 	memset(dev->cadence_event, 0, sizeof(dev->cadence_event));

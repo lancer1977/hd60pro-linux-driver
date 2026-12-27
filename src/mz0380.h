@@ -170,7 +170,24 @@ struct mz0380_raw_buf {
 	u64 neutral_since_ns;
 	/* A newer frame was delivered while this one was still unread. */
 	bool passed;
+	/* When the unread frame here was first seen (0 = none), and a sample of it. */
+	u64 seen_ns;
+	u32 sig;
 };
+
+/* One scan of the raw slots that did not go the usual way. */
+#define MZ0380_RAW_TRACE_NR	64
+struct mz0380_raw_trace {
+	u64 ns;
+	u32 sequence;			/* vb2 sequence the next frame gets */
+	u8 next, taken, landed, ready;	/* taken = 0xff: nothing delivered */
+	u8 why;				/* MZ0380_RAW_WHY_* */
+	u32 age_us[4];			/* since first seen, 0 = not seen */
+};
+#define MZ0380_RAW_WHY_ORDER	BIT(0)	/* not the next slot in turn */
+#define MZ0380_RAW_WHY_DROP	BIT(1)	/* an unread frame was dropped */
+#define MZ0380_RAW_WHY_AGAIN	BIT(2)	/* same sample as 2-4 frames ago */
+#define MZ0380_RAW_WHY_OLD	BIT(3)	/* taken over 1.5 periods after seen */
 
 struct mz0380_dev {
 	struct list_head devlist;
@@ -242,6 +259,12 @@ struct mz0380_dev {
 	u64 raw_late_sent;		/* of those, delivered late (0)        */
 	u64 raw_waits_ok;		/* raw_order 2: the older frame came   */
 	u64 raw_waits_timed_out;
+	u64 raw_rewritten_unread;	/* an unread slot changed content      */
+	u64 raw_delivered_again;	/* picture matches one 2-4 frames back */
+	u64 raw_last_seen_ns;		/* first-seen time of the last frame   */
+	u32 raw_sig_hist[4];		/* [0] = last delivered                */
+	u32 raw_trace_count;
+	struct mz0380_raw_trace raw_trace[MZ0380_RAW_TRACE_NR];
 	u64 raw_incomplete_tail;
 	u64 raw_incomplete_chroma;
 	u64 raw_chroma_probes;
@@ -409,6 +432,7 @@ extern bool mz0380_raw_deliver;
 extern bool mz0380_persistent_h264;
 extern bool mz0380_stream_without_signal;
 extern unsigned int mz0380_raw_order;
+extern unsigned int mz0380_raw_neutral_pct;
 extern bool mz0380_raw_full_range;
 extern unsigned int mz0380_h264_frame_divisor;
 extern unsigned int mz0380_post_skip;

@@ -44,7 +44,12 @@ MODULE_PARM_DESC(post_skip,
 unsigned int mz0380_raw_order = 1;
 module_param_named(raw_order, mz0380_raw_order, uint, 0644);
 MODULE_PARM_DESC(raw_order,
-		 "raw frame that is not ready while a newer one is: 0 = take the newer, the old one may arrive late; 1 = take the newer, drop the old (default); 2 = first wait up to one frame period for the old one, then as 1");
+		 "raw frame that is not ready while a newer one is: 0 = take the newer, the old one may arrive late; 1 = take the newer, drop the old (default); 2 = first wait up to one frame period for the old one, then as 1; 3=oldest first by the time each slot was first seen");
+
+unsigned int mz0380_raw_neutral_pct = 100;
+module_param_named(raw_neutral_pct, mz0380_raw_neutral_pct, uint, 0644);
+MODULE_PARM_DESC(raw_neutral_pct,
+	"how long a slot with colourless chroma is held before delivery, as percent of a frame period (25-200)");
 
 bool mz0380_raw_full_range;
 module_param_named(raw_full_range, mz0380_raw_full_range, bool, 0644);

@@ -101,6 +101,37 @@ static void mz0380_state_pipeline(struct seq_file *m, struct mz0380_dev *dev)
 	mz0380_dma_blocks_show(m, dev);
 }
 
+/* The last odd raw scans, oldest first. "seen" is ms since first seen, - if not. */
+static void mz0380_proc_raw_trace(struct seq_file *m, struct mz0380_dev *dev)
+{
+	/* Pairs with the release in mz0380_raw_trace_add(). */
+	u32 count = smp_load_acquire(&dev->raw_trace_count);
+	u32 i = count > MZ0380_RAW_TRACE_NR ? count - MZ0380_RAW_TRACE_NR : 0;
+	unsigned int s;
+
+	for (; i < count; i++) {
+		struct mz0380_raw_trace t = dev->raw_trace[i % MZ0380_RAW_TRACE_NR];
+
+		seq_printf(m, "  raw trace  : seq %u at %llu ms, next %u, took %d, landed %x ready %x,%s%s%s%s seen",
+			   t.sequence,
+			   (unsigned long long)div_u64(t.ns, NSEC_PER_MSEC),
+			   t.next, t.taken == 0xff ? -1 : t.taken,
+			   t.landed, t.ready,
+			   t.why & MZ0380_RAW_WHY_ORDER ? " OUT-OF-TURN" : "",
+			   t.why & MZ0380_RAW_WHY_DROP ? " DROPPED" : "",
+			   t.why & MZ0380_RAW_WHY_AGAIN ? " SEEN-BEFORE" : "",
+			   t.why & MZ0380_RAW_WHY_OLD ? " OLD" : "");
+		for (s = 0; s < 4; s++) {
+			if (t.age_us[s])
+				seq_printf(m, " %u.%u", t.age_us[s] / 1000,
+					   t.age_us[s] % 1000 / 100);
+			else
+				seq_puts(m, " -");
+		}
+		seq_putc(m, '\n');
+	}
+}
+
 static void mz0380_state_delivery(struct seq_file *m, struct mz0380_dev *dev)
 {
 	seq_printf(m, "  h264 frames: %llu delivered, %llu dropped, %llu suppressed behind placeholder, %llu discarded while detached (pipeline lifetime)\n",
@@ -132,6 +163,12 @@ static void mz0380_state_delivery(struct seq_file *m, struct mz0380_dev *dev)
 		   (unsigned long long)dev->raw_late_sent,
 		   (unsigned long long)dev->raw_waits_ok,
 		   (unsigned long long)dev->raw_waits_timed_out);
+	seq_printf(m, "  raw slots  : raw_neutral_pct=%u, %llu unread slots rewritten, %llu pictures matching one 2-4 back, %u odd scans traced\n",
+		   mz0380_raw_neutral_pct,
+		   (unsigned long long)dev->raw_rewritten_unread,
+		   (unsigned long long)dev->raw_delivered_again,
+		   dev->raw_trace_count);
+	mz0380_proc_raw_trace(m, dev);
 	seq_printf(m, "  raw rhythm : spacing in frame periods <.25/.5/1/1.5/2/>2.25 - card events %u/%u/%u/%u/%u/%u, frames taken %u/%u/%u/%u/%u/%u; slots ready per scan 0-4 %u/%u/%u/%u/%u; events per drain 1/2/3+ %u/%u/%u (M251)\n",
 		   dev->cadence_event[0], dev->cadence_event[1],
 		   dev->cadence_event[2], dev->cadence_event[3],
