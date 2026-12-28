@@ -50,6 +50,22 @@ has 'compile error'
 [ ! -e "$HD60_ROOT/etc/modprobe.d/hd60pro.conf" ] || fail "failed install left a block file"
 echo "ok - refusals leave the system unchanged"
 
+# A clang-built kernel (CachyOS) needs clang and lld; gcc alone is refused. The
+# PATH here has no clang, so only the check can stop the install.
+mkdir -p "$HD60_ROOT/lib/modules/$KV/build/include/config"
+echo CONFIG_CC_IS_CLANG=y >"$HD60_ROOT/lib/modules/$KV/build/include/config/auto.conf"
+stub gcc 'exit 0'
+nc=$T/noclang; mkdir -p "$nc"
+for c in bash cat cut basename readlink dirname sha256sum mkdir cp rm mv grep sed tr awk install ls tail xargs mktemp sort id; do
+	ln -s "$(command -v "$c")" "$nc/$c"
+done
+oldpath=$PATH; PATH=$nc:$T/bin
+! run install || fail "installed for a clang kernel with gcc alone"
+PATH=$oldpath
+has 'clang'; has 'lld'
+stub clang 'exit 0'; stub ld.lld 'exit 0'
+echo "ok - a clang-built kernel needs clang and lld"
+
 # The hand install this replaces on our Bazzite box.
 mkdir -p "$HD60_ROOT/etc/systemd/system" "$HD60_ROOT/etc/modprobe.d" "$HD60_ROOT/usr/local/lib/mz0380/$KV"
 echo 'ExecStart=/sbin/insmod /usr/local/lib/mz0380/%v/mz0380.ko' >"$HD60_ROOT/etc/systemd/system/mz0380-load.service"
@@ -83,10 +99,22 @@ rm -rf "$HD60_ROOT/sys/module"
 mkdir -p "$HD60_ROOT/lib/modules/$KV/build"
 ! run boot || fail "boot built without headers"
 has 'no kernel headers'
+# A pacman kernel names its headers package after pkgbase (CachyOS: linux-cachyos).
+mkdir -p "$HD60_ROOT/usr/lib/modules/$KV"
+echo linux-cachyos >"$HD60_ROOT/usr/lib/modules/$KV/pkgbase"
+! run boot || fail "boot built without headers"
+has 'linux-cachyos-headers'
+rm -rf "$HD60_ROOT/usr/lib/modules/$KV"
 touch "$HD60_ROOT/lib/modules/$KV/build/Makefile"
 bash "$HD60_ROOT/var/lib/hd60pro/hd60pro.sh" boot >"$T/out" 2>&1 || fail "boot after kernel update"
 grep -q "make $KV" "$LOG" || fail "no rebuild for the new kernel"
 echo "ok - rebuilds after a kernel update"
+
+# A pacman upgrade while running removes this kernel's module tree until reboot.
+export KV=6.2.0-test
+! run boot || fail "boot built with no module tree"
+has 'Reboot'
+echo "ok - a removed module tree says to reboot"
 
 run uninstall || fail uninstall
 has 'not restored'
