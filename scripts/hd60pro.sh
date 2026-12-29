@@ -64,17 +64,39 @@ source_id() {
 
 module_path() { echo "$STATE/modules/$KVER-$1/mz0380.ko"; }
 
+# Pacman kernels (CachyOS, Arch) record their package base in pkgbase; their
+# headers package is that name plus -headers.
+headers_hint() {
+	local pb=$R/usr/lib/modules/$KVER/pkgbase
+	if [ -r "$pb" ]; then
+		echo "install the $(cat "$pb")-headers package"
+	else
+		echo "Fedora: kernel-devel, Debian/Ubuntu: linux-headers-$KVER, Arch: linux-headers"
+	fi
+}
+
 # Build the module for the running kernel from $1, unless already built.
 build() {
 	local src=$1 ko log vermagic
 	ko=$(module_path "$(source_id "$src")")
 	[ -f "$ko" ] && return 0
 
+	# A pacman kernel upgrade removes the running kernel's module tree until the
+	# next boot, so no headers can be found for it either.
+	[ -d "$R/lib/modules/$KVER" ] ||
+		die "the running kernel $KVER has no module tree: its package was upgraded while it runs. Reboot, then install again"
 	[ -e "$R/lib/modules/$KVER/build/Makefile" ] ||
-		die "no kernel headers for $KVER (Fedora: kernel-devel, Debian/Ubuntu: linux-headers-$KVER, Arch: linux-headers)"
+		die "no kernel headers for $KVER ($(headers_hint))"
 	command -v make >/dev/null || die "make is not installed"
-	command -v gcc >/dev/null || command -v clang >/dev/null ||
-		die "no C compiler is installed"
+	# A clang-built kernel (CONFIG_CC_IS_CLANG, as on CachyOS) gets a clang and
+	# lld build from the Makefile, so gcc alone will not do.
+	if grep -qsx 'CONFIG_CC_IS_CLANG=y' "$R/lib/modules/$KVER/build/include/config/auto.conf"; then
+		{ command -v clang && command -v ld.lld; } >/dev/null ||
+			die "kernel $KVER was built with clang, so the module needs clang and lld (Arch: pacman -S clang lld)"
+	else
+		command -v gcc >/dev/null || command -v clang >/dev/null ||
+			die "no C compiler is installed"
+	fi
 
 	mkdir -p "$STATE/modules"
 	BUILD_DIR=$(mktemp -d "$STATE/build.XXXXXX")
